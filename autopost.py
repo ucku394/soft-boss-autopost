@@ -20,14 +20,16 @@ except ImportError:
     PIL_AVAILABLE = False
 
 # ============================================================
-# V10.1 — TELEGRAM ENGAGEMENT & CONTENT ENGINE («Лидерство без выгорания»)
-# Апгрейд по итогам аудита V9.0 и бенчмарка топ-каналов:
-# 1. Актуальные модели Gemini + безопасный fallback при неподдержке thinkingConfig
-# 2. Исправленный подсчёт лимитов Telegram (по plain text, без HTML-тегов) + защита publish()
-# 3. Кросс-рубричный анти-повтор + встроенный русский стеммер (без внешних библиотек)
-# 4. Фирменные минималистичные карточки на Pillow вместо стоковых фото Unsplash (70% текст / 30% карточки)
-# 5. Нативные опросы Telegram (sendPoll) для кейсов и мини-тестов
-# 6. «ДНК автора», непопулярные мнения, готовые скрипты в рабочий чат и разборы сцен из кино
+# V10.2 — TELEGRAM ENGAGEMENT & CONTENT ENGINE (FREE TIER EDITION)
+# Оптимизировано под бесплатный тариф Gemini API (Free Tier):
+# 1. Только модели с бесплатным тарифом (Free Tier):
+#    gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.6-flash
+#    -> gemini-3.5-flash-lite -> gemini-3.1-flash-lite
+# 2. Умный обработчик 429: при дневном лимите (RPD) мгновенно переключается
+#    на следующую бесплатную модель; при минутном (RPM) ждёт Retry-After
+# 3. Жёсткий лимит запросов за запуск (MAX_TOTAL_API_CALLS = 6), чтобы не сжигать квоту
+# 4. Кросс-рубричный анти-повтор + русский стемминг + чистка IT-калек и утечек промпта
+# 5. Фирменные карточки Pillow (30% ленты) + чистый текст (70%) + нативные опросы sendPoll
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -46,26 +48,39 @@ HISTORY_FILE = BASE_DIR / "topics_history.json"
 
 PREFERRED_MODEL = os.getenv("GEMINI_MODEL", "").strip()
 
-# Актуальные рабочие модели Gemini API с автоматическим failover.
-GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+# Модели, официально доступные на бесплатном тарифе Gemini API (Free Tier).
+FREE_TIER_MODELS = [
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
 ]
 
+# Платные модели без Free Tier — предупреждаем, если они случайно указаны в .env.
+PAID_ONLY_MODELS = {"gemini-4-carbon", "gemini-4-neon", "gemini-4-argon"}
+
+GEMINI_MODELS = list(FREE_TIER_MODELS)
 if PREFERRED_MODEL:
-    GEMINI_MODELS = [PREFERRED_MODEL] + [
-        m for m in GEMINI_MODELS if m != PREFERRED_MODEL
-    ]
+    if PREFERRED_MODEL in PAID_ONLY_MODELS:
+        # Не ставим платную модель первой в Free Tier, чтобы не тратить попытку впустую.
+        pass
+    else:
+        GEMINI_MODELS = [PREFERRED_MODEL] + [
+            m for m in FREE_TIER_MODELS if m != PREFERRED_MODEL
+        ]
 
-# Модели, поддерживающие thinkingConfig.thinkingBudget / thinkingLevel.
-THINKING_SUPPORTED_PREFIXES = ("gemini-2.5-", "gemini-3.")
-
+THINKING_SUPPORTED_PREFIXES = ("gemini-4-", "gemini-3.")
 RETRYABLE_HTTP = {429, 500, 502, 503, 504}
 
 GEMINI_TIMEOUT = 50
 TELEGRAM_TIMEOUT = 40
+
+# Бережные лимиты для Free Tier (защита от RPM/RPD блокировок).
+MAX_GENERATION_ATTEMPTS_PER_MODEL = 2
+MAX_TOTAL_API_CALLS = 6
+FREE_TIER_COOLDOWN_SEC = 4.0
+MAX_RETRY_AFTER_SEC = 20.0
 
 HISTORY_WEEKS = 12
 CROSS_RUBRIC_WEEKS = 4
@@ -74,11 +89,9 @@ CROSS_RUBRIC_WEEKS = 4
 TELEGRAM_PHOTO_CAPTION_LIMIT = 1024
 TELEGRAM_TEXT_LIMIT = 4096
 
-# Дефолтные диапазоны (переопределяются профилем конкретного формата).
 CARD_POST_RANGE = (620, 940)
-TEXT_POST_RANGE = (1350, 2250)
+TEXT_POST_RANGE = (1350, 2200)
 
-MAX_GENERATION_ATTEMPTS_PER_MODEL = 2
 QUALITY_THRESHOLD = 76
 ACCEPTABLE_FALLBACK_THRESHOLD = 68
 
@@ -88,7 +101,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
-log = logging.getLogger("autopost-v10.1")
+log = logging.getLogger("autopost-v10.2-free")
 
 
 # ============================================================
@@ -101,12 +114,12 @@ AUTHOR_DNA = """
 - Микроменеджмент — это почти всегда не «забота о качестве», а невылеченная тревога руководителя.
 - Хороший руководитель не спасает команду по ночам, а строит понятные правила игры днём.
 - Допускай честность и неидеальность: можно признавать, что сам руководитель иногда устаёт, злится или ошибается.
-- Избегай стерильных «правильных» советов из учебников — давай живую позицию практика, с которой можно даже поспорить в комментариях.
+- Избегай стерильных «правильных» советов из учебников — давай живую позицию практика, с которой можно обсудить и поспорить в комментариях.
 """
 
 
 # ============================================================
-# ТЕМАТИЧЕСКАЯ СЕТКА (ВЫЧИЩЕНЫ ДУБЛИ + ДОБАВЛЕНЫ СКРИПТЫ И КИНО-РАЗБОРЫ)
+# ТЕМАТИЧЕСКАЯ СЕТКА (БЕЗ ДУБЛЕЙ + СКРИПТЫ ДЛЯ ЧАТА + КИНО-РАЗБОР)
 # ============================================================
 
 THEMES = {
@@ -203,7 +216,7 @@ THEMES = {
             "Почему похвала иногда демотивирует сильного сотрудника",
             "Как руководитель сам создаёт очередь из согласований",
             "Что делать, если все задачи у команды внезапно стали срочными",
-            "Непопулярное мнение: почему «мы одна семья» — опасный лозунг в команде",
+            "Почему лозунг «мы одна семья» часто мешает здоровой работе в команде",
             "Как сократить лишние согласования без потери качества",
             "Когда инструкция помогает, а когда превращается в бюрократию",
             "Почему руководитель отвечает на вопросы, которые команда могла решить сама",
@@ -278,7 +291,7 @@ CONTENT_ANGLES = {
     "management_breakdown": [
         "через раннее распознавание проблемы",
         "через пошаговый алгоритм действий руководителя",
-        "через непопулярное мнение против корпоративных штампов",
+        "через честный взгляд против корпоративных штампов",
         "через границы ответственности руководителя и сотрудника",
         "через один вопрос, который быстро проясняет ситуацию",
     ],
@@ -304,7 +317,7 @@ CONTENT_ANGLES = {
         "через вопрос, который меняет ход разговора",
     ],
     "management_mistake": [
-        "через непопулярное мнение, которое ломает привычный миф",
+        "через честный разбор мифа, в который верят даже опытные лидеры",
         "через ошибочную, но логичную реакцию руководителя",
         "через скрытую цену привычки через 3 месяца",
         "через последствия ошибки для самостоятельности команды",
@@ -336,7 +349,7 @@ HOOK_MECHANICS = {
         "name": "Узнаваемая микро-сцена",
         "instruction": (
             "Открой пост конкретной рабочей микро-сценой на 1–2 предложения с узнаваемой деталью "
-            "(время, уведомление в чате, фраза на созвоне, открытый вечером документ), чтобы руководитель сразу узнал себя."
+            "(время, уведомление в рабочем чате, фраза на созвоне, открытый вечером документ), чтобы руководитель сразу узнал себя."
         ),
     },
     "trigger_quote": {
@@ -349,7 +362,7 @@ HOOK_MECHANICS = {
     "paradox": {
         "name": "Управленческий парадокс",
         "instruction": (
-            "Открой пост неожиданным парадоксом или непопулярным тезисом: покажи, почему привычное «правильное» "
+            "Открой пост неожиданным парадоксом: покажи, почему привычное «правильное» "
             "действие руководителя в этой ситуации даёт ровно обратный результат."
         ),
     },
@@ -390,7 +403,7 @@ FORMAT_COMPATIBLE_HOOKS = {
 
 ENGAGEMENT_MECHANICS = {
     "debate_hook": {
-        "name": "Спорный тезис для комментариев",
+        "name": "Дискуссионный финал",
         "instruction": (
             "В финале (перед хэштегами) мягко заостри ОСНОВНУЮ позицию поста (не противоречь ей!) "
             "и задай конкретный вопрос для дискуссии в комментариях. "
@@ -508,7 +521,6 @@ VISUAL_STYLE_PROFILES = {
 }
 
 
-# Форматы, для которых генерируется нативный опрос Telegram (sendPoll)
 POLL_ENABLED_FORMATS = {"dialogue_case", "mini_test"}
 
 
@@ -516,7 +528,7 @@ FORMAT_PROFILES = {
     "management_breakdown": {
         "name": "Разбор управленческой ситуации",
         "card_range": (620, 920),
-        "text_range": (1400, 2200),
+        "text_range": (1400, 2150),
         "emoji_range": (2, 5),
         "card_palette": "dark_slate",
         "instruction": """
@@ -533,7 +545,7 @@ FORMAT_PROFILES = {
     "practical_tool": {
         "name": "Практический инструмент",
         "card_range": (600, 920),
-        "text_range": (1350, 2150),
+        "text_range": (1350, 2100),
         "emoji_range": (2, 5),
         "card_palette": "warm_sand",
         "instruction": """
@@ -552,7 +564,7 @@ FORMAT_PROFILES = {
     "psychology_story": {
         "name": "Психология и микро-история",
         "card_range": (600, 920),
-        "text_range": (1350, 2150),
+        "text_range": (1350, 2050),
         "emoji_range": (1, 4),
         "card_palette": "deep_navy",
         "instruction": """
@@ -566,14 +578,14 @@ FORMAT_PROFILES = {
 — почему эта защитная реакция незаметно бьёт по команде;
 — какой один разворот в мышлении или действии меняет картину (ключевой инсайт выдели в <blockquote>...</blockquote>).
 
-Финал — точный вопрос для самопроверки или спорный тезис для обсуждения.
+Финал — точный вопрос для самопроверки или обсуждения.
 """,
         "hashtags": "#мягкие_навыки #психология #руководитель",
     },
     "dialogue_case": {
         "name": "Диалог и разбор кейса",
         "card_range": (620, 920),
-        "text_range": (1400, 2250),
+        "text_range": (1400, 2150),
         "emoji_range": (2, 5),
         "card_palette": "dark_slate",
         "instruction": """
@@ -593,7 +605,7 @@ FORMAT_PROFILES = {
     "management_mistake": {
         "name": "Ошибка руководителя",
         "card_range": (600, 920),
-        "text_range": (1350, 2150),
+        "text_range": (1350, 2100),
         "emoji_range": (2, 5),
         "card_palette": "deep_burgundy",
         "instruction": """
@@ -602,7 +614,7 @@ FORMAT_PROFILES = {
 
 Структура:
 ❌ Как выглядит ошибка в реальной работе (конкретное действие или фраза).
-🤔 Ложная выгода: почему в моменте это решение кажется логичным и быстрым.
+🤔 Ложная выгода: почему в моменте это решение кажется руководителю логичным и быстрым.
 ⚠️ Скрытая цена: что происходит с инициативой и ответственностью команды через 1–3 месяца.
 ✅ Чем заменить: конкретное действие или правило (выдели в <blockquote>...</blockquote>).
 
@@ -654,8 +666,7 @@ FORMAT_PROFILES = {
 
 
 # ============================================================
-# ВИЗУАЛЬНАЯ СЕТКА ЛЕНТЫ V10.1: 70% ЧИСТЫЙ ТЕКСТ / 30% ФИРМЕННЫЕ КАРТОЧКИ
-# Пн..Вс (0..6): ровно 2 фирменные карточки в неделю, остальное — чистый текст.
+# ВИЗУАЛЬНАЯ СЕТКА ЛЕНТЫ: 70% ЧИСТЫЙ ТЕКСТ / 30% ФИРМЕННЫЕ КАРТОЧКИ
 # ============================================================
 
 MEDIA_MODES = {
@@ -663,7 +674,6 @@ MEDIA_MODES = {
     "text": {"name": "Text-only"},
 }
 
-# Чётная / нечётная неделя: карточки ставим на самые «сохраняемые» дни (Вт/Пт или Пн/Чт).
 MEDIA_SCHEDULE_A = ["text", "card", "text", "text", "card", "text", "text"]
 MEDIA_SCHEDULE_B = ["card", "text", "text", "card", "text", "text", "text"]
 
@@ -714,10 +724,9 @@ def normalize_topic(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-# Лёгкий встроенный стеммер для русского языка (без сторонних зависимостей).
 _RU_ENDINGS = (
-    "ирование", "ировать", "ование", "евание", "оваться", "еваться", "иями", "ями", "ами",
-    "ией", "иям", "иях", "овать", "евать", "ирова", "ение", "ание", "ость",
+    "ирование", "ировать", "ование", "евание", "оваться", "еваться", "иями", "ями",
+    "ами", "ией", "иям", "иях", "овать", "евать", "ирова", "ение", "ание", "ость",
     "еств", "ого", "его", "ому", "ему", "ыми", "ими", "ться", "тся", "ать",
     "ять", "ить", "еть", "уть", "ыть", "ешь", "ишь", "ете", "ите", "ала",
     "али", "ила", "или", "ола", "оли", "ует", "юет", "ая", "яя", "ое", "ее",
@@ -785,12 +794,6 @@ def recent_history(weeks=HISTORY_WEEKS):
 
 
 def topic_recency_penalty(topic, history, rubric):
-    """
-    Кросс-рубричная защита от повторов (V10.1):
-    - Внутри своей рубрики проверяем за весь период HISTORY_WEEKS (12 недель).
-    - По остальным рубрикам проверяем за CROSS_RUBRIC_WEEKS (4 недели) с весом 0.85,
-      чтобы одна и та же боль (например, «узкое место») не вышла в понедельник и пятницу.
-    """
     best_topic_sim = 0
     best_body_sim = 0
     recent_rubric_items = 0
@@ -823,11 +826,7 @@ def topic_recency_penalty(topic, history, rubric):
 
 def choose_topic(candidates, rubric):
     history = recent_history()
-    log.info(
-        "🧠 История за последние %s недель: %s публикаций",
-        HISTORY_WEEKS,
-        len(history),
-    )
+    log.info("🧠 История за последние %s недель: %s публикаций", HISTORY_WEEKS, len(history))
 
     rubric_counts = {}
     for item in history:
@@ -836,10 +835,7 @@ def choose_topic(candidates, rubric):
 
     scored = []
     for topic in candidates:
-        topic_sim, body_sim, weighted_sim, same_rubric_count = topic_recency_penalty(
-            topic, history, rubric
-        )
-
+        topic_sim, body_sim, weighted_sim, _ = topic_recency_penalty(topic, history, rubric)
         rubric_load = rubric_counts.get(rubric, 0)
         balance_penalty = min(rubric_load * 2, 10)
 
@@ -1118,10 +1114,6 @@ def get_target_ranges(content_format, media_mode):
 
 
 def fit_caption(text, max_len=TELEGRAM_TEXT_LIMIT):
-    """
-    Проверяет длину по чистому тексту (plain text), как это делает Telegram Bot API.
-    Не обрезает мысль посередине предложения.
-    """
     text = sanitize_telegram_html(text).strip()
     plain_len = len(strip_html(text))
 
@@ -1170,7 +1162,6 @@ def valid_basic_html(text):
 # ============================================================
 
 def extract_post_and_poll(raw_text):
-    """Отделяет основной текст поста от опционального блока ===POLL_JSON===."""
     if not raw_text:
         return "", None
 
@@ -1243,7 +1234,7 @@ def fallback_poll(content_format, topic):
 
 
 # ============================================================
-# ГЕНЕРАТОР ФИРМЕННЫХ КАРТОЧЕК (PILLOW) ВМЕСТО UNSPLASH
+# ГЕНЕРАТОР ФИРМЕННЫХ КАРТОЧЕК (PILLOW)
 # ============================================================
 
 CARD_PALETTES = {
@@ -1307,7 +1298,6 @@ def _find_cyrillic_font(bold=False):
 
 
 def extract_card_quote(post_html, fallback_topic):
-    """Извлекает главную цитату из <blockquote> или первую сильную мысль для карточки."""
     m = re.search(r"<blockquote>(.*?)</blockquote>", post_html, flags=re.DOTALL | re.IGNORECASE)
     if m:
         quote = strip_html(m.group(1)).strip()
@@ -1325,10 +1315,6 @@ def extract_card_quote(post_html, fallback_topic):
 
 
 def render_brand_card(rubric, headline, quote_text, content_format="management_breakdown"):
-    """
-    Генерирует фирменную минималистичную PNG-карточку 1280×720.
-    Возвращает {"bytes": bytes, "palette": str} или None при отсутствии Pillow/шрифтов.
-    """
     if not ENABLE_BRAND_CARDS:
         return None
 
@@ -1349,20 +1335,9 @@ def render_brand_card(rubric, headline, quote_text, content_format="management_b
     img = Image.new("RGB", (width, height), pal["bg"])
     draw = ImageDraw.Draw(img)
 
-    # Внутренняя карточка с отступом
     pad = 48
-    draw.rounded_rectangle(
-        [pad, pad, width - pad, height - pad],
-        radius=28,
-        fill=pal["card"],
-    )
-
-    # Акцентная вертикальная полоса слева
-    draw.rounded_rectangle(
-        [pad + 44, pad + 56, pad + 54, height - pad - 56],
-        radius=5,
-        fill=pal["accent"],
-    )
+    draw.rounded_rectangle([pad, pad, width - pad, height - pad], radius=28, fill=pal["card"])
+    draw.rounded_rectangle([pad + 44, pad + 56, pad + 54, height - pad - 56], radius=5, fill=pal["accent"])
 
     font_rubric = ImageFont.truetype(bold_path, 24)
     font_title = ImageFont.truetype(bold_path, 44)
@@ -1372,29 +1347,22 @@ def render_brand_card(rubric, headline, quote_text, content_format="management_b
     x_text = pad + 88
     y = pad + 58
 
-    # Рубрика (верхний регистр)
     draw.text((x_text, y), rubric.upper(), font=font_rubric, fill=pal["accent"])
     y += 56
 
-    # Заголовок (до 3 строк)
     clean_headline = re.sub(r"\s+", " ", strip_html(headline)).strip()
-    title_lines = textwrap.wrap(clean_headline, width=36)[:3]
-    for line in title_lines:
+    for line in textwrap.wrap(clean_headline, width=36)[:3]:
         draw.text((x_text, y), line, font=font_title, fill=pal["title"])
         y += 56
 
     y += 26
 
-    # Главный тезис / цитата (до 4 строк)
     clean_quote = re.sub(r"\s+", " ", strip_html(quote_text)).strip()
-    # Удаляем эмодзи, которые могут не отрисоваться в стандартном TTF
     clean_quote = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27BF]", "", clean_quote).strip()
-    quote_lines = textwrap.wrap(clean_quote, width=54)[:4]
-    for line in quote_lines:
+    for line in textwrap.wrap(clean_quote, width=54)[:4]:
         draw.text((x_text, y), line, font=font_quote, fill=pal["body"])
         y += 42
 
-    # Нижняя подпись канала
     footer_y = height - pad - 82
     draw.text((x_text, footer_y), f"{CHANNEL_NAME}   •   {CHANNEL_HANDLE}", font=font_footer, fill=pal["muted"])
 
@@ -1405,7 +1373,7 @@ def render_brand_card(rubric, headline, quote_text, content_format="management_b
 
 
 # ============================================================
-# GEMINI PROMPT & GENERATION
+# GEMINI PROMPT & FREE-TIER-SAFE GENERATION
 # ============================================================
 
 def build_prompt(
@@ -1436,7 +1404,7 @@ def build_prompt(
 — дай узнаваемую рабочую фактуру (конкретную сцену, диалог или микро-кейс);
 — объясни психологический или управленческий механизм («почему так происходит»);
 — дай конкретную формулировку или шаги («бери и делай»);
-— используй 4–7 смысловых блоков с воздухом между ними.
+— используй 4–6 смысловых блоков с воздухом между ними.
 Целевой объём: {min_chars}–{max_chars} символов (plain text, без воды).
 """
     else:
@@ -1538,10 +1506,10 @@ def gemini_request(model, prompt, use_thinking=True):
     )
 
     gen_config = {
-        "maxOutputTokens": 2600,
+        "maxOutputTokens": 2400,
     }
     if use_thinking and model.startswith(THINKING_SUPPORTED_PREFIXES):
-        gen_config["thinkingConfig"] = {"thinkingBudget": 512}
+        gen_config["thinkingConfig"] = {"thinkingLevel": "low"}
 
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -1556,10 +1524,33 @@ def gemini_request(model, prompt, use_thinking=True):
     return requests.post(url, headers=headers, json=payload, timeout=GEMINI_TIMEOUT)
 
 
+def is_daily_or_zero_quota_error(response_text):
+    """Определяет, исчерпан ли дневной лимит Free Tier (RPD) или модель недоступна на Free Tier."""
+    low = (response_text or "").lower()
+    markers = (
+        "perday",
+        "per_day",
+        "daily",
+        "limit: 0",
+        "free_tier",
+        "quota exceeded for metric",
+        "billing",
+    )
+    return any(m in low for m in markers)
+
+
+def parse_retry_after(response, default_sec=8.0):
+    raw = response.headers.get("Retry-After", "").strip()
+    try:
+        val = float(raw)
+        return max(2.0, min(val, MAX_RETRY_AFTER_SEC))
+    except ValueError:
+        return default_sec
+
+
 def extract_gemini_text(data):
     try:
         parts = data["candidates"][0]["content"]["parts"]
-        # Пропускаем возможные thought-части (part.get("thought") is True)
         text = "".join(
             part.get("text", "")
             for part in parts
@@ -1614,7 +1605,6 @@ def looks_like_complete_post(text, finish_reason="", content_format="management_
     if finish_reason.upper() in {"MAX_TOKENS", "LENGTH"}:
         return False
 
-    # Проверяем длину по plain text (как требует Telegram API).
     if len(plain) < max(340, min_chars - 90) or len(plain) > max_allowed:
         return False
 
@@ -1761,7 +1751,7 @@ def engagement_score(text, content_format="management_breakdown"):
 
     score += min(9, cta_points)
     if cta_points < 4:
-        reasons.append("пассивный финал (добавь спорный тезис, вопрос, выбор или подводку к опросу)")
+        reasons.append("пассивный финал (добавь вопрос, выбор или подводку к опросу)")
 
     return min(25, score), reasons
 
@@ -1860,7 +1850,7 @@ def score_post(text, topic, content_format, media_mode="text", visual_style="cla
     simplicity = simplicity_score(body)
     score += round(simplicity * 0.60)
     if simplicity < 14:
-        reasons.append("слишком длинные предложения или канцелярские штампы")
+        reasons.append("слишком длинные предложения, канцелярит или служебные штампы")
 
     length = len(plain)
     if min_chars <= length <= max_chars:
@@ -1915,13 +1905,31 @@ def generate_with_failover(
 ):
     profile = FORMAT_PROFILES[content_format]
     best_candidate = None  # (quality, post_text, poll_data, model)
+    total_api_calls = 0
+
+    if PREFERRED_MODEL in PAID_ONLY_MODELS:
+        log.warning(
+            "⚠️ Модель %s недоступна на Free Tier — используем бесплатную цепочку: %s",
+            PREFERRED_MODEL,
+            " → ".join(GEMINI_MODELS),
+        )
 
     for model in GEMINI_MODELS:
-        log.info("🤖 Gemini генерация: %s | формат=%s", model, profile["name"])
+        if total_api_calls >= MAX_TOTAL_API_CALLS:
+            log.warning("🛑 Достигнут лимит запросов за запуск (%s) — бережём квоту Free Tier", MAX_TOTAL_API_CALLS)
+            break
+
+        log.info("🤖 Gemini Free Tier: %s | формат=%s", model, profile["name"])
         last_failure_reasons = []
         use_thinking = True
 
         for attempt in range(1, MAX_GENERATION_ATTEMPTS_PER_MODEL + 1):
+            if total_api_calls >= MAX_TOTAL_API_CALLS:
+                break
+
+            if total_api_calls > 0:
+                time.sleep(FREE_TIER_COOLDOWN_SEC)
+
             repair = attempt > 1 or bool(last_failure_reasons)
             prompt = build_prompt(
                 topic,
@@ -1939,13 +1947,16 @@ def generate_with_failover(
             )
 
             try:
+                total_api_calls += 1
                 response = gemini_request(model, prompt, use_thinking=use_thinking)
 
-                # Если модель не поддерживает thinkingConfig — повторяем без него.
                 if response.status_code == 400 and use_thinking and "thinking" in response.text.lower():
                     log.warning("⚠️ Модель %s не поддерживает thinkingConfig — повторяем без него", model)
                     use_thinking = False
-                    response = gemini_request(model, prompt, use_thinking=False)
+                    if total_api_calls < MAX_TOTAL_API_CALLS:
+                        time.sleep(2.0)
+                        total_api_calls += 1
+                        response = gemini_request(model, prompt, use_thinking=False)
 
                 if response.status_code == 200:
                     data = response.json()
@@ -1955,11 +1966,13 @@ def generate_with_failover(
                     plain_len = len(strip_html(sanitize_telegram_html(post_text))) if post_text else 0
 
                     log.info(
-                        "🔍 Gemini %s | finishReason=%s | plain_chars=%s | poll=%s",
+                        "🔍 Gemini %s | finishReason=%s | plain_chars=%s | poll=%s | вызовов=%s/%s",
                         model,
                         finish_reason or "NONE",
                         plain_len,
                         "да" if poll_data else "нет",
+                        total_api_calls,
+                        MAX_TOTAL_API_CALLS,
                     )
 
                     if post_text and looks_like_complete_post(
@@ -2002,9 +2015,26 @@ def generate_with_failover(
                             attempt,
                             MAX_GENERATION_ATTEMPTS_PER_MODEL,
                         )
+                    continue
 
+                if response.status_code == 429:
+                    if is_daily_or_zero_quota_error(response.text):
+                        log.warning(
+                            "⏳ Дневная квота Free Tier исчерпана для %s — сразу переходим на следующую модель",
+                            model,
+                        )
+                        break
+
+                    wait_sec = parse_retry_after(response, default_sec=8.0)
+                    log.warning(
+                        "⚠️ Минутный лимит (RPM) 429 | %s | ждём %.1f сек (попытка %s/%s)",
+                        model,
+                        wait_sec,
+                        attempt,
+                        MAX_GENERATION_ATTEMPTS_PER_MODEL,
+                    )
                     if attempt < MAX_GENERATION_ATTEMPTS_PER_MODEL:
-                        time.sleep(1.5 + random.uniform(0.3, 1.0))
+                        time.sleep(wait_sec)
                     continue
 
                 if response.status_code in RETRYABLE_HTTP:
@@ -2016,18 +2046,18 @@ def generate_with_failover(
                         MAX_GENERATION_ATTEMPTS_PER_MODEL,
                     )
                     if attempt < MAX_GENERATION_ATTEMPTS_PER_MODEL:
-                        time.sleep(2 + (2 ** (attempt - 1)) + random.uniform(0.5, 1.5))
+                        time.sleep(3.0 + random.uniform(0.5, 1.5))
                     continue
 
-                log.error("❌ Gemini HTTP %s | %s: %s", response.status_code, model, response.text[:500])
+                log.error("❌ Gemini HTTP %s | %s: %s", response.status_code, model, response.text[:400])
                 break
 
             except requests.RequestException as exc:
                 log.warning("⚠️ Сетевая ошибка Gemini | %s | попытка %s/%s: %s", model, attempt, MAX_GENERATION_ATTEMPTS_PER_MODEL, exc)
                 if attempt < MAX_GENERATION_ATTEMPTS_PER_MODEL:
-                    time.sleep(2 + random.uniform(0.5, 1.5))
+                    time.sleep(3.0)
 
-        log.warning("➡️ Переключаемся с %s на следующую модель", model)
+        log.warning("➡️ Переключаемся с %s на следующую бесплатную модель", model)
 
     if best_candidate:
         q, best_text, best_poll, best_model = best_candidate
@@ -2038,7 +2068,7 @@ def generate_with_failover(
 
 
 # ============================================================
-# ЛОКАЛЬНЫЙ FALLBACK (ГАРАНТИРОВАННО <= 950 СИМВ. PLAIN ДЛЯ КАРТОЧЕК И ТЕКСТА)
+# ЛОКАЛЬНЫЙ FALLBACK (ГАРАНТИРОВАННО <= 950 СИМВ. PLAIN)
 # ============================================================
 
 def local_fallback(topic, content_format):
@@ -2219,13 +2249,11 @@ def publish(caption, card_image):
 
         log.error("❌ Telegram sendPhoto HTTP %s: %s", response.status_code, response.text[:700])
 
-        # Второй шанс: карточка без HTML-разметки
         response = send_photo_to_telegram(card_image["bytes"], strip_html(caption))
         if response.status_code == 200:
             log.info("✅ Пост с карточкой опубликован без HTML")
             return True
 
-    # Fallback в чистый текст (если карточка не отправилась или режим text-only)
     response = send_text_to_telegram(caption)
     if response.status_code == 200:
         log.info("✅ Текстовый пост опубликован")
@@ -2245,8 +2273,8 @@ def persist_history_to_git():
 # ============================================================
 
 def main():
-    print("🚀 TELEGRAM CONTENT ENGINE V10.1 (ENGAGEMENT + POLLS + BRAND CARDS)")
-    print("🤖 Gemini failover:", " → ".join(GEMINI_MODELS))
+    print("🚀 TELEGRAM CONTENT ENGINE V10.2 (GEMINI FREE TIER EDITION)")
+    print("🤖 Gemini Free Tier failover:", " → ".join(GEMINI_MODELS))
     print(f"🧠 Анти-повтор: {HISTORY_WEEKS} нед. (кросс-рубричный: {CROSS_RUBRIC_WEEKS} нед.)")
 
     required = {
@@ -2329,7 +2357,7 @@ def main():
             caption = fitted
         log.info("🧠 Использована модель: %s", model)
     else:
-        log.error("❌ Все Gemini-модели недоступны — используем локальный fallback")
+        log.error("❌ Все бесплатные Gemini-модели недоступны — используем локальный fallback")
         caption = local_fallback(topic, content_format)
         model = "local-fallback"
 
@@ -2366,7 +2394,7 @@ def main():
         persist_history_to_git()
 
         log.info(
-            "🎉 V10.1 завершил работу | %s | %s | стиль=%s | хук=%s | CTA=%s | медиа=%s | опрос=%s",
+            "🎉 V10.2 (Free Tier) завершил работу | %s | %s | стиль=%s | хук=%s | CTA=%s | медиа=%s | опрос=%s",
             profile["name"],
             topic,
             VISUAL_STYLE_PROFILES.get(visual_style, {}).get("name", visual_style),
