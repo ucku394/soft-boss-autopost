@@ -20,14 +20,14 @@ except ImportError:
     PIL_AVAILABLE = False
 
 # ============================================================
-# V10.2 — TELEGRAM ENGAGEMENT & CONTENT ENGINE (FREE TIER EDITION)
+# V10.3 — TELEGRAM ENGAGEMENT & CONTENT ENGINE (FREE TIER EDITION)
 # Оптимизировано под бесплатный тариф Gemini API (Free Tier):
 # 1. Только модели с бесплатным тарифом (Free Tier):
 #    gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.6-flash
 #    -> gemini-3.5-flash-lite -> gemini-3.1-flash-lite
 # 2. Умный обработчик 429: при дневном лимите (RPD) мгновенно переключается
 #    на следующую бесплатную модель; при минутном (RPM) ждёт Retry-After
-# 3. Жёсткий лимит запросов за запуск (MAX_TOTAL_API_CALLS = 6), чтобы не сжигать квоту
+# 3. Жёсткий лимит запросов за запуск (MAX_TOTAL_API_CALLS = 10), чтобы не сжигать квоту
 # 4. Кросс-рубричный анти-повтор + русский стемминг + чистка IT-калек и утечек промпта
 # 5. Фирменные карточки Pillow (30% ленты) + чистый текст (70%) + нативные опросы sendPoll
 # ============================================================
@@ -73,7 +73,7 @@ if PREFERRED_MODEL:
 THINKING_SUPPORTED_PREFIXES = ("gemini-4-", "gemini-3.")
 RETRYABLE_HTTP = {429, 500, 502, 503, 504}
 
-GEMINI_TIMEOUT = 50
+GEMINI_TIMEOUT = 75
 TELEGRAM_TIMEOUT = 40
 
 # Бережные лимиты для Free Tier (защита от RPM/RPD блокировок).
@@ -101,7 +101,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
-log = logging.getLogger("autopost-v10.2-free")
+log = logging.getLogger("autopost-v10.3-free")
 
 
 # ============================================================
@@ -1506,7 +1506,7 @@ def gemini_request(model, prompt, use_thinking=True):
     )
 
     gen_config = {
-        "maxOutputTokens": 2400,
+        "maxOutputTokens": 6144,
     }
     if use_thinking and model.startswith(THINKING_SUPPORTED_PREFIXES):
         gen_config["thinkingConfig"] = {"thinkingLevel": "low"}
@@ -2037,6 +2037,13 @@ def generate_with_failover(
                         time.sleep(wait_sec)
                     continue
 
+                if response.status_code == 503:
+                    log.warning(
+                        "⚠️ Модель %s временно перегружена (HTTP 503) — сразу переходим к следующей",
+                        model,
+                    )
+                    break
+
                 if response.status_code in RETRYABLE_HTTP:
                     log.warning(
                         "⚠️ Gemini HTTP %s | %s | попытка %s/%s",
@@ -2273,7 +2280,7 @@ def persist_history_to_git():
 # ============================================================
 
 def main():
-    print("🚀 TELEGRAM CONTENT ENGINE V10.2 (GEMINI FREE TIER EDITION)")
+    print("🚀 TELEGRAM CONTENT ENGINE V10.3 (GEMINI FREE TIER EDITION)")
     print("🤖 Gemini Free Tier failover:", " → ".join(GEMINI_MODELS))
     print(f"🧠 Анти-повтор: {HISTORY_WEEKS} нед. (кросс-рубричный: {CROSS_RUBRIC_WEEKS} нед.)")
 
@@ -2394,7 +2401,7 @@ def main():
         persist_history_to_git()
 
         log.info(
-            "🎉 V10.2 (Free Tier) завершил работу | %s | %s | стиль=%s | хук=%s | CTA=%s | медиа=%s | опрос=%s",
+            "🎉 V10.3 (Free Tier) завершил работу | %s | %s | стиль=%s | хук=%s | CTA=%s | медиа=%s | опрос=%s",
             profile["name"],
             topic,
             VISUAL_STYLE_PROFILES.get(visual_style, {}).get("name", visual_style),
